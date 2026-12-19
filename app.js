@@ -42,6 +42,8 @@ let db = JSON.parse(
   localStorage.getItem("letopis1") ||
     '{"done":[],"stars":[],"scores":{},"bad":[],"due":{},"draft":{}}',
 );
+db.visited ??= [];
+db.history ??= [];
 const save = () => localStorage.setItem("letopis1", JSON.stringify(db)),
   B = (label, fn, cl = "", attrs = "") =>
     `<button class="${cl}" onclick="${fn}" ${attrs}>${label}</button>`,
@@ -86,9 +88,16 @@ function render() {
   tab = a || "short";
   topbar();
   main.className = view == "home" ? "" : "inner";
-  if (["topic", "exam"].includes(view) && t) db.last = t.n;
-  save();
-  if (view == "topic" && t) topic();
+  if (view === "topic" && t) {
+    if (!db.visited.includes(t.n)) db.visited.push(t.n);
+    db.read = {
+      n: t.n,
+      tab: ["short", "simple", "long", "oral"].includes(tab) ? tab : "short",
+    };
+    save();
+  }
+  if (view == "stats") stats();
+  else if (view == "topic" && t) topic();
   else if (view == "tests") tests();
   else if (view == "quiz") start(n);
   else if (view == "cards") cards(+n || 0);
@@ -97,10 +106,108 @@ function render() {
   else home();
   scrollTo(0, 0);
 }
+function studyButton(n, compact = false) {
+  const done = db.done.includes(n);
+  const title = done ? "Снять отметку" : "Отметить изученным";
+  return B(
+    I(done ? "circle-check" : "check") +
+      (done ? "Изучено" : compact ? "Изучил" : title),
+    `markStudied(${n})`,
+    "btn study",
+    `data-ticket="${n}" title="${title}" aria-label="${title}, билет ${n}" aria-pressed="${done}"`,
+  );
+}
+function markStudied(n) {
+  toggle("done", n);
+  if (
+    db.done.includes(n) &&
+    (view === "topic" || db.done.length === items.length)
+  )
+    celebrate();
+  if (view === "topic") {
+    document
+      .querySelectorAll(".study")
+      .forEach((el) => (el.outerHTML = studyButton(n)));
+    $("#summary").innerHTML = summary();
+  } else {
+    list();
+    document
+      .querySelector(`.study[data-ticket="${n}"]`)
+      ?.focus({ preventScroll: true });
+  }
+}
+function summary() {
+  const count = db.done.length,
+    total = items.length;
+  return `<div class="summary">
+    <div><div class="between"><strong>Изучено ${count} из ${total}</strong><b>${Math.round((count * 100) / total)}%</b></div>
+    <progress aria-label="Изучено билетов" value="${count}" max="${total}"></progress></div>
+    <small>${count === total ? "Все билеты изучены!" : "Осталось изучить · " + (total - count)}</small>
+    ${view === "stats" ? "" : link(I("history") + "Статистика", "stats", "statsLink")}
+  </div>`;
+}
+function stats() {
+  const scores = Object.values(db.scores);
+  const average = scores.length
+    ? Math.round(
+        (scores.reduce((a, b) => a + b, 0) * 100) / (15 * scores.length),
+      ) + "%"
+    : "—";
+  const recent = db.history.slice(-8).reverse();
+  const next = items.find((x) => !db.done.includes(x.n));
+  main.innerHTML =
+    back() +
+    "<h1>Статистика подготовки</h1>" +
+    summary() +
+    `<div class="metrics">
+   <div><strong>${scores.length} из 38</strong><small>Тесты по билетам</small></div>
+   <div><strong>${average}</strong><small>Средний результат</small></div>
+   <div><strong>${db.bad.length}</strong><small>Вопросы с ошибками</small></div>
+  </div><small>Средний результат рассчитан по последнему полному тесту каждого пройденного билета. Отметку «Изучено» ставишь ты.</small>
+  <div class="actions">
+  ${db.read ? link("Продолжить · " + chip(db.read.n), "topic/" + db.read.n + "/" + db.read.tab, "primary") : next ? link("Начать · " + chip(next.n), "topic/" + next.n, "primary") : ""}
+  ${db.bad.length ? link("Повторить ошибки", "quiz/errors", "btn") : link("Пройти тест", "tests", "btn")}
+  </div>
+  <h2>Прогресс по темам</h2>
+  <div class="legend"><span>Изучено</span><span>В работе</span><span>Не начато</span></div>
+  ${[
+    [1, 9, "Введение и Русь"],
+    [10, 17, "Московское государство и Смута"],
+    [18, 22, "Россия XVII века и культура"],
+    [23, 29, "XVIII век"],
+    [30, 38, "XIX век"],
+  ]
+    .map(([lo, hi, title]) => {
+      const group = items.slice(lo - 1, hi),
+        done = group.filter((o) => db.done.includes(o.n)).length;
+      return `<section class="period"><div class="between"><b>${title}</b><small>${done} из ${group.length}</small></div>
+    <div class="numbers">${group
+      .map(({ n, title }) => {
+        const state = db.done.includes(n)
+          ? "done"
+          : db.visited.includes(n) || n in db.scores
+            ? "seen"
+            : "new";
+        const label =
+          chip(n) +
+          ". " +
+          title +
+          ". " +
+          { done: "Изучено", seen: "В работе", new: "Не начато" }[state];
+        return `<a href="#topic/${n}" class="${state}" title="${label}" aria-label="${label}">${pad(n)}</a>`;
+      })
+      .join("")}</div></section>`;
+    })
+    .join("")}
+  <h2>Последние тесты по билетам</h2>
+  ${recent.length ? recent.map(({ n, score, at }) => link(`<span>${chip(n)} · ${items[n - 1].title}<br><small>${new Date(at).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" })}</small></span><b>${score}/15</b>`, "topic/" + n, "row")).join("") : "<p>Здесь появятся новые попытки после прохождения всех 15 вопросов билета.</p>"}
+  <small>Данные хранятся на этом устройстве. Очистка данных сайта удалит прогресс.</small>`;
+}
+
 function home() {
   main.innerHTML = `<section class="hero"><div><div class="meta">Подготовка к зачёту <i></i> I семестр</div><h1>История России</h1><p>38 билетов от Древней Руси до конца XIX века</p><div class="actions">${B(I("shuffle") + "Случайный билет", 'go("exam/"+pick(items).n)'.replaceAll('"', "'"), "primary")}${link(I("calendar-days") + "Тренировать даты", "quiz/dates", "btn")}</div></div></section>
-<div class="between catalog"><h2>Билеты</h2><label>${I("search")}<input type="search" placeholder="Поиск по темам и датам" aria-label="Поиск по темам и датам"></label></div>
-<div class="between tools"><div id="filters"></div><small>Изучено <strong>${db.done.length} из 38</strong><progress value="${db.done.length}" max="38"></progress></small></div><div id="list"></div>`;
+<div id="summary" aria-live="polite"></div><div class="between catalog"><h2>Билеты</h2><label>${I("search")}<input type="search" placeholder="Поиск по темам и датам" aria-label="Поиск по темам и датам"></label></div>
+<div class="between tools"><div id="filters"></div></div><div id="list"></div>`;
   $("input").value = query;
   $("input").oninput = (e) => {
     query = e.target.value;
@@ -111,6 +218,7 @@ function home() {
 const norm = (s) =>
   s.toLowerCase().trim().replaceAll("ё", "е").replace(/\s+/g, " ");
 function list() {
+  $("#summary").innerHTML = summary();
   $("#filters").innerHTML = ["Все", "Не изучены", "Изучены", "Избранное"]
     .map((f) =>
       B(
@@ -132,7 +240,7 @@ function list() {
       )
       .map(
         ({ n, icon, title }) =>
-          `<article>${link(`<b class="tile">${I(db.done.includes(n) ? "circle-check" : icon)}</b><div><small>${chip(n)}${n in db.scores ? " · Тест " + db.scores[n] + "/15" : ""}</small><h3>${title}</h3></div>`, "topic/" + n)}${star(n, "list()")}${link(I("chevron-right"), "topic/" + n, "arrow")}</article>`,
+          `<article>${link(`<b class="tile">${I(db.done.includes(n) ? "circle-check" : icon)}</b><div><small>${chip(n)}${n in db.scores ? " · Тест " + db.scores[n] + "/15" : ""}</small><h3>${title}</h3></div>`, "topic/" + n)}${studyButton(n, true)}${star(n, "list()")}${link(I("chevron-right"), "topic/" + n, "arrow")}</article>`,
       )
       .join("") || "<p>Здесь пока нет билетов. Измени фильтр или запрос.</p>";
 }
@@ -250,14 +358,16 @@ function simpleLesson(n) {
       <p>${cue}</p>
       <button class="btn" aria-expanded="true" aria-controls="story" onclick="toggleStory(this)">Скрыть текст и пересказать</button>
     </section>
-    <div id="story">${paragraphs.map(p => "<p>" + p + "</p>").join("")}</div>
+    <div id="story">${paragraphs.map((p) => "<p>" + p + "</p>").join("")}</div>
   </div>`;
 }
 function toggleStory(button) {
   const story = $("#story");
   story.hidden = !story.hidden;
   button.setAttribute("aria-expanded", String(!story.hidden));
-  button.textContent = story.hidden ? "Показать текст" : "Скрыть текст и пересказать";
+  button.textContent = story.hidden
+    ? "Показать текст"
+    : "Скрыть текст и пересказать";
 }
 function lesson(t, kind) {
   if (kind === "simple") return simpleLesson(t.n);
@@ -276,7 +386,7 @@ function fix(t) {
 }
 function topic() {
   let n = t.n;
-  main.innerHTML = `<div class="between">${back()}${star(n, "topic()")}</div><small>${chip(n)}</small><h1>${t.title}</h1><div class="tabs">${[
+  main.innerHTML = `<div class="between">${back()}${star(n, "topic()")}</div><div class="between"><small>${chip(n)}</small>${studyButton(n)}</div><h1>${t.title}</h1><div class="tabs">${[
     ["short", "Кратко"],
     ["simple", "Простыми словами"],
     ["long", "Подробно"],
@@ -286,7 +396,7 @@ function topic() {
       link(s, "topic/" + n + "/" + a, a == tab ? "selected" : ""),
     )
     .join("")}</div>
-${lesson(t, tab)}<div class="actions">${B(I("check") + (db.done.includes(n) ? "Изучено" : "Отметить изученным"), `toggle('done',${n});if(db.done.includes(${n}))celebrate();topic()`, "btn")}${link("Тест · 15 вопросов", "quiz/" + n, "primary")}${link("Карточки", "cards/" + n, "btn")}${link("Репетиция", "exam/" + n, "btn")}</div>${n < 38 ? link("Следующий билет " + I("arrow-right"), "topic/" + (n + 1) + (tab === "simple" ? "/simple" : ""), "back") : back()}`;
+${lesson(t, tab)}<div id="summary" aria-live="polite">${summary()}</div><div class="actions">${studyButton(n)}${link("Тест · 15 вопросов", "quiz/" + n, "primary")}${link("Карточки", "cards/" + n, "btn")}${link("Репетиция", "exam/" + n, "btn")}</div>${n < 38 ? link("Следующий билет " + I("arrow-right"), "topic/" + (n + 1) + (tab === "simple" ? "/simple" : ""), "back") : back()}`;
 }
 function questions(o) {
   const { n, events: e, terms: r, ask, answer, myth } = o,
@@ -374,8 +484,6 @@ function start(m) {
 }
 function question() {
   if (idx >= stack.length) {
-    if (+mode) db.scores[mode] = points;
-    save();
     if (!wrong.length) celebrate();
     main.innerHTML =
       back("Все тесты", "tests") +
@@ -489,6 +597,10 @@ function grade(ok) {
   else wrong.push(o);
   db.bad = db.bad.filter((v) => v != o.id);
   if (!ok) db.bad.push(o.id);
+  if (idx === stack.length - 1 && items[Number(mode) - 1]) {
+    db.scores[o.n] = points;
+    db.history.push({ n: o.n, score: points, at: Date.now() });
+  }
   save();
   $("#result").innerHTML =
     `<section class="feedback ${ok ? "good" : ""}"><h3>${ok ? "Верно" : "Стоит повторить"}</h3><p>${o.rows ? o.rows.map((v, i) => v + " — " + o.choices[i]).join("<br>") : [o.a].flat().join("<br>")}</p>${o.p && o.p != o.a ? "<p>" + o.p + "</p>" : ""}${B("Дальше " + I("arrow-right"), "idx++;question()", "primary")}</section>`;
@@ -661,5 +773,17 @@ function sources() {
     back() +
     `<h1>Учебники и источники</h1><p>Это авторские конспекты по 38 вопросам первого семестра. Доступ к полным текстам всех трёх указанных изданий подтвердить не удалось. Постраничной сверки с ними нет.</p><h2>Для углубления</h2><p><a href="https://www.volgmed.ru/uploads/files/2018-11/97102-uchebnik_-_istoriya_rossii.pdf">ВолгГМУ · История России, PDF</a> — конспекты, документы и вопросы к семинарам. Обрати внимание на разделы о Смуте, реформах Петра и общественных движениях.</p><p><a href="https://urait.ru/content/istoriya-rossii-do-hh-veka-584917">В. В. Кириллов. История России до ХХ века</a> · Электронное издание по периоду курса.</p><p><a href="https://urait.ru/content/otechestvennaya-istoriya-582497">М. Б. Некрасова. Отечественная история</a> · На платформе представлено более позднее издание. Для поиска второго издания — ISBN 978-5-9916-1226-5.</p><p><a href="https://rusist.info/book/44158">Т. С. Георгиева. Русская культура. История и современность</a> · Библиографическая запись. На обложке — «История русской культуры».</p><p>Даты российских событий до 1918 года обычно даны по старому стилю. Для ранней Руси учитывай условность летописной хронологии.</p>`;
 }
+window.addEventListener("storage", (e) => {
+  if (e.key !== "letopis1" || !e.newValue) return;
+  db = { visited: [], history: [], ...JSON.parse(e.newValue) };
+  if (view === "stats") stats();
+  else if ($("#list")) list();
+  else if (view === "topic" && t) {
+    document
+      .querySelectorAll(".study")
+      .forEach((el) => (el.outerHTML = studyButton(t.n)));
+    $("#summary").innerHTML = summary();
+  }
+});
 window.onhashchange = render;
 render();
