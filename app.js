@@ -396,7 +396,7 @@ function topic() {
       link(s, "topic/" + n + "/" + a, a == tab ? "selected" : ""),
     )
     .join("")}</div>
-${lesson(t, tab)}<div id="summary" aria-live="polite">${summary()}</div><div class="actions">${studyButton(n)}${link("Тест · 15 вопросов", "quiz/" + n, "primary")}${link("Карточки", "cards/" + n, "btn")}${link("Репетиция", "exam/" + n, "btn")}</div>${n < 38 ? link("Следующий билет " + I("arrow-right"), "topic/" + (n + 1) + (tab === "simple" ? "/simple" : ""), "back") : back()}`;
+${lesson(t, tab)}<div id="summary" aria-live="polite">${summary()}</div><div class="actions">${studyButton(n)}${link("Тест · 15 вопросов", "quiz/" + n, "primary")}${link("Карточки", "cards/" + n, "btn")}${link("Репетиция и DeepSeek", "exam/" + n, "btn")}</div>${n < 38 ? link("Следующий билет " + I("arrow-right"), "topic/" + (n + 1) + (tab === "simple" ? "/simple" : ""), "back") : back()}`;
 }
 function questions(o) {
   const { n, events: e, terms: r, ask, answer, myth } = o,
@@ -654,15 +654,81 @@ function rate(i) {
   save();
   draw();
 }
+const tutorUrl = "https://istorium38-tutor.nfrcf123.workers.dev";
+let accessCode = "";
+function tutorPanel() {
+  return `<section class="tutor"><h2>Проверка с DeepSeek</h2>
+  <p>Напиши ответ выше. Получишь оценку, разбор ошибок и дополнительный вопрос.</p>
+  <label for="accessCode">Код доступа к проверке</label>
+  <input id="accessCode" type="password" maxlength="64" autocomplete="off" placeholder="Код из формы подключения">
+  <small>Здесь нужен общий код для двоих. Ключ API сюда не вводи. Код действует в этой вкладке до перезагрузки.</small>
+  <div class="actions">${B("Проверить ответ", "requestReview()", "primary", 'id="reviewButton"')}${B("Забыть код", "forgetCode()", "btn", 'id="forgetCode"')}</div>
+  <small>При проверке текст ответа и номер билета отправятся на сервер тренажёра для платного запроса к DeepSeek. Модель может ошибаться.</small>
+  <div id="verdict" aria-live="polite"></div></section>`;
+}
+function forgetCode() {
+  accessCode = "";
+  $("#accessCode").value = "";
+  $("#verdict").textContent = "Код удалён из памяти вкладки.";
+}
+async function requestReview() {
+  const button = $("#reviewButton"),
+    target = $("#verdict"),
+    field = $("#accessCode"),
+    answer = $("textarea").value.trim(),
+    n = t.n;
+  const code = field.value.trim();
+  if (!answer) {
+    target.textContent = "Сначала запиши свой ответ в поле над таймером.";
+    $("textarea").focus();
+    return;
+  }
+  if (!code || code.startsWith("sk-")) {
+    field.value = "";
+    target.textContent =
+      "Введи код доступа из локальной формы. Ключ API не подходит.";
+    field.focus();
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "Проверяю…";
+  target.textContent = "Жду разбор DeepSeek…";
+  try {
+    const response = await fetch(tutorUrl + "/review", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + code,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ n, answer }),
+      signal: AbortSignal.timeout(65000),
+      credentials: "omit",
+      redirect: "error",
+    });
+    const data = await response.json();
+    if (!button.isConnected) return;
+    if (response.ok && field.value.trim() === code) accessCode = code;
+    if (response.status === 401) accessCode = "";
+    target.textContent = data.message;
+  } catch {
+    target.textContent =
+      "Нет ответа от сервера. Проверь соединение и повтори позже.";
+  } finally {
+    button.disabled = false;
+    button.textContent = "Проверить ответ";
+  }
+}
+
 function exam() {
   if (!t) {
     main.innerHTML =
-      "<h1>Репетиция зачёта</h1><p>Один случайный билет. Подготовь план без ограничения времени, затем запусти таймер и расскажи тему за 8 минут. После ответа сверься с конспектом.</p>" +
+      "<h1>Репетиция зачёта</h1><p>Выбери билет или вытяни случайный. Подготовь план без ограничения времени, затем запусти таймер и расскажи тему за 8 минут. После ответа сверься с конспектом.</p>" +
       B(
         I("shuffle") + "Вытянуть билет",
         "go('exam/'+pick(items).n)",
         "primary",
       );
+    main.innerHTML += `<h2>Выбрать билет для проверки</h2><p>Запиши свой ответ и введи код доступа для разбора с DeepSeek.</p>${items.map((x) => link(pad(x.n) + ". " + x.title, "exam/" + x.n, "row")).join("")}`;
     return;
   }
   secs = 480;
@@ -672,10 +738,13 @@ function exam() {
     chip(t.n) +
     "</small><h1>" +
     t.title +
-    '</h1><textarea placeholder="Здесь можно набросать план или записать ответ для проверки" aria-label="Твой ответ"></textarea><div class="actions"><strong id="timer">08:00</strong>' +
+    '</h1><textarea maxlength="12000" placeholder="Здесь можно набросать план или записать ответ для проверки" aria-label="Твой ответ"></textarea><div class="actions"><strong id="timer">08:00</strong>' +
     B("Начать ответ", "clock()", "primary", 'id="clock"') +
     B("Завершить ответ", "reveal()", "btn") +
-    '</div><div id="review"></div>';
+    "</div>" +
+    tutorPanel() +
+    '<div id="review"></div>';
+  $("#accessCode").value = accessCode;
   $("textarea").value = db.draft[t.n] || "";
   $("textarea").oninput = (e) => {
     db.draft[t.n] = e.target.value;
