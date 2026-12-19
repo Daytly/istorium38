@@ -655,21 +655,26 @@ function rate(i) {
   draw();
 }
 const tutorUrl = "https://istorium38-tutor.nfrcf123.workers.dev";
-let accessCode = "";
+const tutorStorage = "istorium38.tutorCode";
+window.addEventListener("storage", (event) => {
+  if (event.key !== tutorStorage && event.key !== null) return;
+  const field = $("#accessCode");
+  if (field) field.value = localStorage.getItem(tutorStorage) || "";
+});
 function tutorPanel() {
   return `<section class="tutor"><h2>Проверка с DeepSeek</h2>
   <p>Напиши ответ выше. Получишь оценку, разбор ошибок и дополнительный вопрос.</p>
   <label for="accessCode">Код доступа к проверке</label>
   <input id="accessCode" type="password" maxlength="64" autocomplete="off" placeholder="Код из формы подключения">
-  <small>Здесь нужен общий код для двоих. Ключ API сюда не вводи. Код действует в этой вкладке до перезагрузки.</small>
+  <small>Здесь нужен общий код для двоих. Ключ API сюда не вводи. После первой успешной проверки код сохранится в этом браузере. На чужом устройстве нажми «Забыть код» после занятия.</small>
   <div class="actions">${B("Проверить ответ", "requestReview()", "primary", 'id="reviewButton"')}${B("Забыть код", "forgetCode()", "btn", 'id="forgetCode"')}</div>
   <small>При проверке текст ответа и номер билета отправятся на сервер тренажёра для платного запроса к DeepSeek. Модель может ошибаться.</small>
   <div id="verdict" aria-live="polite"></div></section>`;
 }
 function forgetCode() {
-  accessCode = "";
+  localStorage.removeItem(tutorStorage);
   $("#accessCode").value = "";
-  $("#verdict").textContent = "Код удалён из памяти вкладки.";
+  $("#verdict").textContent = "Код удалён из этого браузера.";
 }
 async function requestReview() {
   const button = $("#reviewButton"),
@@ -707,8 +712,18 @@ async function requestReview() {
     });
     const data = await response.json();
     if (!button.isConnected) return;
-    if (response.ok && field.value.trim() === code) accessCode = code;
-    if (response.status === 401) accessCode = "";
+    if (response.ok && field.value.trim() === code) {
+      try {
+        localStorage.setItem(tutorStorage, code);
+      } catch {
+        target.textContent = "Не удалось сохранить код в браузере.\n\n" + data.message;
+        return;
+      }
+    }
+    if (response.status === 401 && localStorage.getItem(tutorStorage) === code) {
+      localStorage.removeItem(tutorStorage);
+      if (field.value.trim() === code) field.value = "";
+    }
     target.textContent = data.message;
   } catch {
     target.textContent =
@@ -728,7 +743,7 @@ function exam() {
         "go('exam/'+pick(items).n)",
         "primary",
       );
-    main.innerHTML += `<h2>Выбрать билет для проверки</h2><p>Запиши свой ответ и введи код доступа для разбора с DeepSeek.</p>${items.map((x) => link(pad(x.n) + ". " + x.title, "exam/" + x.n, "row")).join("")}`;
+    main.innerHTML += `<h2>Выбрать билет для проверки</h2><p>Запиши свой ответ. Для первой проверки с DeepSeek понадобится код доступа.</p>${items.map((x) => link(pad(x.n) + ". " + x.title, "exam/" + x.n, "row")).join("")}`;
     return;
   }
   secs = 480;
@@ -744,7 +759,7 @@ function exam() {
     "</div>" +
     tutorPanel() +
     '<div id="review"></div>';
-  $("#accessCode").value = accessCode;
+  $("#accessCode").value = localStorage.getItem(tutorStorage) || "";
   $("textarea").value = db.draft[t.n] || "";
   $("textarea").oninput = (e) => {
     db.draft[t.n] = e.target.value;
