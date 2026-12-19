@@ -757,3 +757,31 @@ form .primary,
     background-size: 70% auto;
   }
 }
+.cue {
+  background: var(--soft);
+  padding: 16px 20px;
+  border-radius: 16px;
+}
+.cue small {
+  color: var(--blue);
+  font-weight: 700;
+}
+.cue p {
+  margin: 6px 0 14px;
+  line-height: 1.5;
+  font-weight: 700;
+}
+.cue button {
+  font-size: 14px;
+  padding: 9px 13px;
+}
+@media (max-width: 640px) {
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px;
+  }
+  .tabs a {
+    padding: 10px 3px;
+  }
+}

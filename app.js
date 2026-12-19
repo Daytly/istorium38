@@ -242,7 +242,25 @@ function extra(t) {
     })
     .join("");
 }
+function simpleLesson(n) {
+  const [cue, ...paragraphs] = simpleStories[n - 1];
+  return `<div class="reading">
+    <section class="cue">
+      <small>Подсказка для пересказа</small>
+      <p>${cue}</p>
+      <button class="btn" aria-expanded="true" aria-controls="story" onclick="toggleStory(this)">Скрыть текст и пересказать</button>
+    </section>
+    <div id="story">${paragraphs.map(p => "<p>" + p + "</p>").join("")}</div>
+  </div>`;
+}
+function toggleStory(button) {
+  const story = $("#story");
+  story.hidden = !story.hidden;
+  button.setAttribute("aria-expanded", String(!story.hidden));
+  button.textContent = story.hidden ? "Показать текст" : "Скрыть текст и пересказать";
+}
 function lesson(t, kind) {
+  if (kind === "simple") return simpleLesson(t.n);
   const { n, events, lead, example, ask, answer, myth } = t;
   let compact = kind == "short",
     oral = kind == "oral";
@@ -260,6 +278,7 @@ function topic() {
   let n = t.n;
   main.innerHTML = `<div class="between">${back()}${star(n, "topic()")}</div><small>${chip(n)}</small><h1>${t.title}</h1><div class="tabs">${[
     ["short", "Кратко"],
+    ["simple", "Простыми словами"],
     ["long", "Подробно"],
     ["oral", "Устный ответ"],
   ]
@@ -267,7 +286,7 @@ function topic() {
       link(s, "topic/" + n + "/" + a, a == tab ? "selected" : ""),
     )
     .join("")}</div>
-${lesson(t, tab)}<div class="actions">${B(I("check") + (db.done.includes(n) ? "Изучено" : "Отметить изученным"), `toggle('done',${n});if(db.done.includes(${n}))celebrate();topic()`, "btn")}${link("Тест · 15 вопросов", "quiz/" + n, "primary")}${link("Карточки", "cards/" + n, "btn")}${link("Репетиция", "exam/" + n, "btn")}</div>${n < 38 ? link("Следующий билет " + I("arrow-right"), "topic/" + (n + 1), "back") : back()}`;
+${lesson(t, tab)}<div class="actions">${B(I("check") + (db.done.includes(n) ? "Изучено" : "Отметить изученным"), `toggle('done',${n});if(db.done.includes(${n}))celebrate();topic()`, "btn")}${link("Тест · 15 вопросов", "quiz/" + n, "primary")}${link("Карточки", "cards/" + n, "btn")}${link("Репетиция", "exam/" + n, "btn")}</div>${n < 38 ? link("Следующий билет " + I("arrow-right"), "topic/" + (n + 1) + (tab === "simple" ? "/simple" : ""), "back") : back()}`;
 }
 function questions(o) {
   const { n, events: e, terms: r, ask, answer, myth } = o,
